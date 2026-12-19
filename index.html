@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Delhi Bus Simulator — Delhi Voice & Open City Build</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#91b9d4;font-family:Arial,sans-serif;touch-action:none}canvas{display:block;width:100%;height:100%}
+.panel{position:absolute;background:#101820df;color:#fff;border:1px solid #ffffff30;border-radius:12px;padding:10px 12px;backdrop-filter:blur(5px)}
+#hud{top:10px;left:10px;min-width:190px;line-height:1.45;font-weight:bold}#hud small{font-weight:normal;color:#d9e5ec}
+#topBtns{position:absolute;top:10px;right:10px;display:flex;gap:7px}button,select{font-weight:bold;border:0;border-radius:9px;padding:11px;background:#f4f4f4;color:#18232b}button{cursor:pointer}
+#feed{left:10px;top:118px;width:min(310px,67vw);font-size:12px;line-height:1.35}#radio{right:10px;top:62px;width:min(270px,60vw);font-size:12px}#radio strong{color:#ffe08a}
+#settings{display:none;position:absolute;inset:5% 5%;overflow:auto;background:#101820f2;color:white;border:1px solid #ffffff55;border-radius:16px;padding:18px;z-index:5;max-width:520px;margin:auto;height:max-content;max-height:90%}
+#settings h2{margin:0 0 12px}#settings label{display:block;margin:13px 0 5px}#settings input{width:100%}#settings select{width:100%}
+#controls{position:absolute;bottom:12px;left:0;right:0;display:flex;justify-content:space-between;padding:0 12px;pointer-events:none}
+.cluster{display:flex;gap:8px;align-items:end;pointer-events:auto}.drive{height:64px;min-width:62px;border:2px solid #fff9;border-radius:15px;background:#15212ddd;color:white;font-size:16px}.drive.wide{min-width:76px;font-size:12px}
+#gearbox{position:absolute;bottom:91px;right:12px;display:flex;gap:5px;pointer-events:auto}#gearbox button{min-width:38px;padding:9px 7px;background:#14202de8;color:#fff;border:1px solid #fff7}
+#gearbox button.active{background:#c33b30}
+#status{position:absolute;left:50%;bottom:92px;transform:translateX(-50%);color:white;background:#101820dd;padding:8px 12px;border-radius:9px;font-size:12px;white-space:nowrap}
+#toast{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#111d;color:#fff;padding:12px 16px;border-radius:10px;display:none;z-index:6;text-align:center}
+@media(max-width:600px){#feed{top:108px}#radio{top:auto;bottom:180px;width:190px}#status{bottom:87px;font-size:10px} .drive{height:57px;min-width:54px}.drive.wide{min-width:66px}}
+</style></head><body>
+<div id="hud" class="panel">DELHI BUS SIMULATOR<br><span id="speed">0 km/h</span> · <span id="gearRead">N</span><br><small id="route">Route: India Gate → CP</small><br><small id="weather">Day · Clear</small></div>
+<div id="topBtns"><button id="voiceBtn">🔊 DELHI VOICE ON</button><button id="camera">CHASE CAM</button><button id="settingsBtn">⚙ SETTINGS</button></div>
+<div id="feed" class="panel"><b>DELHI LIVE SITUATION</b><div id="newsLine">Control room: Bhai, route clear hai. Aaram se chalao.</div></div>
+<div id="radio" class="panel"><strong>📻 DILLI RADIO 98.3</strong><br><span id="radioLine">"Namaskar dosto, Dilli ki sadkon par swagat hai!"</span><br><select id="station"><option value="dilli">Dilli FM 98.3</option><option value="traffic">Traffic Update</option><option value="filmi">Filmi Beats</option><option value="community">Mohalla Radio</option></select><button id="radioToggle">RADIO ON</button><br><small id="voiceStatus">Hinglish voice: browser Hindi voice (if available)</small></div>
+<div id="gearbox" class="panel"><button data-gear="R">R</button><button data-gear="N">N</button><button data-gear="1">1</button><button data-gear="2">2</button><button data-gear="3">3</button><button data-gear="4">4</button><button data-gear="5">5</button></div>
+<div id="status">Transmission: AUTO · Cruise: OFF</div>
+<div id="controls"><div class="cluster"><button class="drive" data-c="left">◀</button><button class="drive" data-c="right">▶</button></div><div class="cluster"><button class="drive wide" data-c="brake">BRAKE</button><button class="drive wide" data-c="gas">ACCEL</button><button class="drive wide" id="cruise">CRUISE OFF</button></div></div>
+<div id="settings">
+<h2>⚙ Game Settings</h2>
+<label>Graphics quality</label><select id="quality"><option value="low">Low (better performance)</option><option value="medium" selected>Medium</option><option value="high">High</option></select>
+<label>Transmission</label><select id="transmission"><option value="auto">Automatic</option><option value="manual">H-pattern manual (select gear)</option></select>
+<label>Steering sensitivity <span id="sensVal">1.0x</span></label><input id="sensitivity" type="range" min=".5" max="2" step=".1" value="1">
+<label>Camera view</label><select id="camSetting"><option value="chase">Third-person chase</option><option value="cabin">Driver cabin</option></select>
+<label>Radio volume <span id="volVal">70%</span></label><input id="volume" type="range" min="0" max="100" value="70">
+<p style="color:#c8d5dc;font-size:12px">Note: Radio is an in-game fictional station with generated gameplay updates, not real-world live news or streaming music.</p>
+<button id="closeSettings">SAVE & RESUME</button>
+</div><div id="toast"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(()=>{const $=id=>document.getElementById(id);if(!window.THREE){$('toast').style.display='block';$('toast').textContent='3D library load nahi hui. Internet check karke reload karo.';return;}
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x9cc9e5);scene.fog=new THREE.Fog(0x9cc9e5,80,290);
+const camera=new THREE.PerspectiveCamera(66,innerWidth/innerHeight,.1,600),renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);document.body.insertBefore(renderer.domElement,document.body.firstChild);
+scene.add(new THREE.HemisphereLight(0xffffff,0x65705b,1.35));const sun=new THREE.DirectionalLight(0xffffff,1);sun.position.set(-40,80,20);scene.add(sun);
+const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.86});const ground=new THREE.Mesh(new THREE.PlaneGeometry(600,600),mat(0x75885f));ground.rotation.x=-Math.PI/2;ground.position.y=-.15;scene.add(ground);
+function cube(x,y,z,w,h,d,color){let o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(color));o.position.set(x,y,z);scene.add(o);return o;}
+cube(0,0,-100,15,.14,450,0x303236);cube(0,.02,-55,190,.14,12,0x303236);cube(0,.02,-155,190,.14,12,0x303236);
+for(let z=-320;z<120;z+=13)cube(0,.1,z,.18,.025,5,0xf0e6c4);
+for(let side of [-1,1]){cube(side*8.5,.12,-100,2,.35,450,0xb9b2a1);for(let z=-300;z<100;z+=22){let tr=new THREE.Mesh(new THREE.CylinderGeometry(.18,.27,2.3,7),mat(0x68472d));tr.position.set(side*12,1,z);scene.add(tr);let crown=new THREE.Mesh(new THREE.SphereGeometry(1.5,8,7),mat(0x477548));crown.position.set(side*12,2.8,z);scene.add(crown);if(Math.random()>.35)cube(side*18,1.6,z-7,5,3.2,7,[0xd6a45e,0xc6b79d,0xb76d50][Math.floor(Math.random()*3)]);}}
+function landmark(x,z,label,color){cube(x,2.5,z,12,5,8,color);cube(x,5.5,z-4,11,.5,.3,0xe8dfc8);let l=new THREE.Mesh(new THREE.BoxGeometry(.01,.01,.01));scene.add(l);}
+landmark(-30,-80,'India Gate',0xc9a97e);landmark(32,-160,'Red Fort',0x9d4934);landmark(32,-15,'Connaught Place',0xd0c6b2);
+
+// Expanded Delhi-inspired open-world blockout: a navigable city grid, not a surveyed real map.
+for (let gx=-3; gx<=3; gx++) {
+  for (let gz=-3; gz<=3; gz++) {
+    const x=gx*58, z=gz*58;
+    if (Math.abs(x)<10 || Math.abs(z)<10) continue;
+    const h=7+((Math.abs(gx*13+gz*7)%5)*2.5);
+    const building=new THREE.Mesh(new THREE.BoxGeometry(19,h,22),mat([0xc9b79d,0xb9b4a9,0xd1c5ae,0xb98f75][Math.abs(gx+gz)%4]));
+    building.position.set(x,h/2,z);scene.add(building);
+    const roof=new THREE.Mesh(new THREE.BoxGeometry(19.5,.45,22.5),mat(0x77736d));
+    roof.position.set(x,h+.2,z);scene.add(roof);
+  }
+}
+// Cross streets and lane markings.
+for(let i=-3;i<=3;i++){
+  const p=i*58;
+  const r1=new THREE.Mesh(new THREE.BoxGeometry(420,.13,9),mat(0x36383b));r1.position.set(0,.015,p);scene.add(r1);
+  const r2=new THREE.Mesh(new THREE.BoxGeometry(9,.13,420),mat(0x36383b));r2.position.set(p,.02,0);scene.add(r2);
+}
+// Service-stop markers with recognizable signs and simple structures.
+function serviceStop(x,z,title,color){
+  const kiosk=new THREE.Mesh(new THREE.BoxGeometry(9,3.2,6),mat(color));kiosk.position.set(x,1.6,z);scene.add(kiosk);
+  const canopy=new THREE.Mesh(new THREE.BoxGeometry(11,.35,7),mat(0xe6dfc9));canopy.position.set(x,3.35,z);scene.add(canopy);
+  const sign=new THREE.Mesh(new THREE.BoxGeometry(8,.8,.2),mat(0x173f32));sign.position.set(x,4.15,z-3.1);scene.add(sign);
+  const canvas=document.createElement('canvas');canvas.width=512;canvas.height=96;
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.font='bold 42px Arial';ctx.textAlign='center';ctx.fillText(title,256,65);
+  const tex=new THREE.CanvasTexture(canvas);const sm=new THREE.MeshBasicMaterial({map:tex,transparent:true});
+  const board=new THREE.Mesh(new THREE.PlaneGeometry(8,.8),sm);board.position.set(x,4.15,z-3.22);scene.add(board);
+}
+serviceStop(24,32,'PETROL PUMP',0x287c4c);
+serviceStop(-30,92,'DELHI DHABA',0x9a5429);
+serviceStop(95,-34,'CHAI • PARATHA',0xb87932);
+serviceStop(-92,-94,'FUEL • CNG',0x287c4c);
+// More named Delhi-inspired districts/landmarks; geometry is illustrative, not exact surveyed placement.
+function addDome(x,z,color){
+ const base=new THREE.Mesh(new THREE.BoxGeometry(15,7,12),mat(color));base.position.set(x,3.5,z);scene.add(base);
+ const dome=new THREE.Mesh(new THREE.SphereGeometry(5,16,10,0,Math.PI*2,0,Math.PI/2),mat(color));dome.position.set(x,7,z);scene.add(dome);
+}
+addDome(-120,115,0xc9b08a);
+serviceStop(145,118,'BUS DEPOT',0x9d2925);
+serviceStop(-150,-10,'MARKET',0xb36c48);
+
+const bus=new THREE.Group();scene.add(bus);const red=mat(0xb92722),glass=mat(0x6895a5),rubber=mat(0x17191c);
+function bmesh(w,h,d,m,x,y,z){let o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);bus.add(o);return o;}
+bmesh(3.2,3.35,8,red,0,1.9,0);bmesh(2.85,1.1,.08,glass,0,2.65,-4.04);bmesh(2.9,.5,7.3,mat(0xb7b4a6),0,3.65,0);bmesh(1.5,.28,.1,mat(0xf0d56b),0,3.35,-4.1);
+for(let x of [-1.65,1.65])for(let z of [-2.7,2.7]){let w=new THREE.Mesh(new THREE.CylinderGeometry(.58,.58,.34,16),rubber);w.rotation.z=Math.PI/2;w.position.set(x,.65,z);bus.add(w);}
+const cabin=new THREE.PerspectiveCamera(78,innerWidth/innerHeight,.1,300);bus.add(cabin);cabin.position.set(0,3.05,-1.25);cabin.rotation.x=-.05;
+const state={speed:0,gas:false,brake:false,left:false,right:false,cruise:false,cruiseSpeed:0,cam:0,gear:'N',trans:'auto',sens:1,radio:true,radioVol:70};
+function setControl(key,v){state[key]=v;}
+document.querySelectorAll('[data-c]').forEach(btn=>{let k=btn.dataset.c;let key=k==='gas'?'gas':k==='brake'?'brake':k;btn.addEventListener('pointerdown',e=>{e.preventDefault();btn.setPointerCapture(e.pointerId);setControl(key,true)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>btn.addEventListener(ev,()=>setControl(key,false)));});
+addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='w')state.gas=true;if(e.key==='ArrowDown'||e.key==='s')state.brake=true;if(e.key==='ArrowLeft'||e.key==='a')state.left=true;if(e.key==='ArrowRight'||e.key==='d')state.right=true;});addEventListener('keyup',e=>{if(e.key==='ArrowUp'||e.key==='w')state.gas=false;if(e.key==='ArrowDown'||e.key==='s')state.brake=false;if(e.key==='ArrowLeft'||e.key==='a')state.left=false;if(e.key==='ArrowRight'||e.key==='d')state.right=false;});
+function toast(t){$('toast').textContent=t;$('toast').style.display='block';setTimeout(()=>$('toast').style.display='none',1600);}
+$('camera').onclick=()=>{state.cam=1-state.cam;$('camera').textContent=state.cam?'DRIVER CAM':'CHASE CAM';};
+$('cruise').onclick=()=>{state.cruise=!state.cruise;if(state.cruise){if(state.speed<8){state.cruise=false;toast('Bhai, cruise control ke liye pehle speed 8 km/h se upar lao.')}else{state.cruiseSpeed=state.speed;toast('Cruise set: '+Math.round(state.speed)+' km/h');}}$('cruise').textContent=state.cruise?'CRUISE ON':'CRUISE OFF';};
+$('transmission').onchange=e=>{state.trans=e.target.value;$('gearbox').style.display=state.trans==='manual'?'flex':'none';$('status').textContent='Transmission: '+(state.trans==='auto'?'AUTO':'H-PATTERN')+' · Cruise: '+(state.cruise?'ON':'OFF');};
+document.querySelectorAll('[data-gear]').forEach(btn=>btn.onclick=()=>{if(state.trans!=='manual'){toast('Gear selection ke liye settings mein H-pattern choose karo.');return;}state.gear=btn.dataset.gear;document.querySelectorAll('[data-gear]').forEach(x=>x.classList.toggle('active',x===btn));$('gearRead').textContent=state.gear;});
+$('settingsBtn').onclick=()=>{$('settings').style.display='block';state.gas=false;state.brake=false;};$('closeSettings').onclick=()=>{$('settings').style.display='none';};
+$('sensitivity').oninput=e=>{$('sensVal').textContent=Number(e.target.value).toFixed(1)+'x';state.sens=Number(e.target.value);};
+$('volume').oninput=e=>$('volVal').textContent=e.target.value+'%';
+$('camSetting').onchange=e=>{state.cam=e.target.value==='cabin'?1:0;$('camera').textContent=state.cam?'DRIVER CAM':'CHASE CAM';};
+$('radioToggle').onclick=()=>{state.radio=!state.radio;$('radioToggle').textContent=state.radio?'RADIO ON':'RADIO OFF';$('radioLine').textContent=state.radio?stationLine():'Radio band kar diya, boss.';};
+function stationLine(){let s=$('station').value;return ({dilli:'"Namaskar Dilli! Aaj ka mausam mast hai, par sadak pe patience rakho ji."',traffic:'"Traffic update: Aage signal par bheed hai. Lane discipline rakhein, horn kam bajayein."',filmi:'"Filmi Beats: Agla gaana request aapki taraf se! Radio host ke saath bane rahiye."',community:'"Mohalla Radio: Chai garam hai, samose fresh hain. Safar mein sabka khayal rakho!"'})[s];}
+$('station').onchange=()=>{$('radioLine').textContent=stationLine();};
+
+let delhiVoiceOn=true;
+function speakDelhi(text){
+  if(!delhiVoiceOn || !('speechSynthesis' in window)) return;
+  try{
+    speechSynthesis.cancel();
+    const utter=new SpeechSynthesisUtterance(text);
+    utter.lang='hi-IN'; utter.rate=1.02; utter.pitch=0.92;
+    const voices=speechSynthesis.getVoices();
+    const v=voices.find(x=>/^hi-IN$/i.test(x.lang)) || voices.find(x=>/^en-IN$/i.test(x.lang));
+    if(v) utter.voice=v;
+    speechSynthesis.speak(utter);
+  }catch(e){}
+}
+$('voiceBtn').onclick=()=>{delhiVoiceOn=!delhiVoiceOn;$('voiceBtn').textContent=delhiVoiceOn?'🔊 DELHI VOICE ON':'🔇 DELHI VOICE OFF';if(delhiVoiceOn)speakDelhi('Bhai, Dilli Bus Simulator mein aapka swagat hai. Chalo, safar shuru karte hain.');};
+if('speechSynthesis' in window){speechSynthesis.onvoiceschanged=()=>{};}
+
+const events=['Control room: Bhai, aage red light hai. Dheere chalo.','Update: Bus stop par passengers wait kar rahe hain, safe side rokna.','Traffic desk: Aage thoda jam hai, lane mein raho boss.','Police update: Traffic police crossing ke paas duty par hai. Rules follow karo.','Passenger: Bhaiya, agle stop pe utaar dena please.','Conductor: Ticket le lo ji, bina ticket travel mat karo.','Passenger: Oye bhai, AC thoda chala do na!','Vendor: Chai le lo, garma-garam chai!'];
+let ev=0;setInterval(()=>{if(!$('settings').style.display||$('settings').style.display==='none'){$('newsLine').textContent=events[ev++%events.length];speakDelhi(events[(ev-1)%events.length]);if(state.radio&&$('station').value==='traffic')$('radioLine').textContent=events[ev%events.length];}},8500);
+let prev=performance.now();function loop(now){requestAnimationFrame(loop);let dt=Math.min((now-prev)/1000,.04);prev=now;
+if(state.trans==='auto'){if(state.gas)state.speed=Math.min(58,state.speed+13*dt);else if(state.brake)state.speed=Math.max(0,state.speed-25*dt);else if(state.cruise)state.speed+=(state.cruiseSpeed-state.speed)*Math.min(1,dt*2);else state.speed=Math.max(0,state.speed-2.4*dt);state.gear=state.speed<1?'N':state.speed<12?'1':state.speed<24?'2':state.speed<36?'3':state.speed<48?'4':'5';}
+else {let max={R:12,N:0,1:12,2:22,3:34,4:47,5:58}[state.gear]||0;if(state.gear==='R'){if(state.gas)state.speed=Math.max(-max,state.speed-10*dt);else if(state.brake)state.speed=Math.min(0,state.speed+22*dt);else state.speed*=.98;}else if(state.gear==='N'){state.speed=Math.abs(state.speed)<.2?0:state.speed-Math.sign(state.speed)*2*dt;}else{if(state.gas)state.speed=Math.min(max,state.speed+10*dt);else if(state.brake)state.speed=Math.max(0,state.speed-25*dt);else state.speed=Math.max(0,state.speed-2*dt);}}
+let steer=(state.right?1:0)-(state.left?1:0);bus.rotation.y-=steer*state.sens*(Math.min(Math.abs(state.speed)/25,1))*.78*dt;bus.position.x+=Math.sin(bus.rotation.y)*state.speed*.22*dt;bus.position.z-=Math.cos(bus.rotation.y)*state.speed*.22*dt;bus.position.x=THREE.MathUtils.clamp(bus.position.x,-5.2,5.2);
+$('speed').textContent=Math.round(Math.abs(state.speed))+' km/h';$('gearRead').textContent=state.gear;$('status').textContent='Transmission: '+(state.trans==='auto'?'AUTO':'H-PATTERN')+' · Cruise: '+(state.cruise?'ON':'OFF');
+if(state.cam===0){let off=new THREE.Vector3(0,7,13).applyAxisAngle(new THREE.Vector3(0,1,0),bus.rotation.y);camera.position.lerp(bus.position.clone().add(off),.1);camera.lookAt(bus.position.clone().add(new THREE.Vector3(0,1.4,0)));renderer.render(scene,camera);}else renderer.render(scene,cabin);
+}camera.position.set(0,8,16);camera.lookAt(0,1,0);$('gearbox').style.display='none';requestAnimationFrame(loop);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();cabin.aspect=innerWidth/innerHeight;cabin.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+})();
+</script></body></html>
